@@ -756,9 +756,253 @@
     return true;
   }
 
-  (() => {
+  // --- Vínculo de leitura com o arquivo compartilhado do Checklist de Visita Multi (não escreve nele) ---
+
+  const CHECKLIST_FONTE_DB_NAME = 'hemoam-isbar-checklist-fonte';
+  const CHECKLIST_FONTE_STORE_NAME = 'handles';
+  const CHECKLIST_FONTE_HANDLE_KEY = 'checklist-fonte-arquivo';
+  const CHECKLIST_FONTE_SUPORTADO = 'showOpenFilePicker' in window;
+
+  const CHECKLIST_PARA_ISBAR = {
+    paciente: 'nome',
+    dn: 'idadeDN',
+    diagnosticos: 'diagnosticos',
+    pendencias: 'pendencias',
+    disp_cvc: 'disp_cvc',
+    disp_tot: 'disp_tot',
+    disp_svd: 'disp_svd',
+    disp_sne: 'disp_sne',
+    disp_sng: 'disp_sng',
+    disp_shiley: 'disp_shiley',
+    disp_tenkhoff: 'disp_tenkhoff',
+    disp_outro: 'disp_outro',
+    disp_outro_val: 'disp_outro_val',
+  };
+
+  let checklistFonteHandleAtual = null;
+  let checklistFonteVinculado = false;
+  let checklistFonteRetomadaEmAndamento = false;
+
+  function checklistFonteAbrirDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(CHECKLIST_FONTE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore(CHECKLIST_FONTE_STORE_NAME);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function checklistFonteSalvarHandle(handle) {
+    const db = await checklistFonteAbrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHECKLIST_FONTE_STORE_NAME, 'readwrite');
+      tx.objectStore(CHECKLIST_FONTE_STORE_NAME).put(handle, CHECKLIST_FONTE_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function checklistFonteCarregarHandle() {
+    const db = await checklistFonteAbrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHECKLIST_FONTE_STORE_NAME, 'readonly');
+      const req = tx.objectStore(CHECKLIST_FONTE_STORE_NAME).get(CHECKLIST_FONTE_HANDLE_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function checklistFonteRemoverHandle() {
+    const db = await checklistFonteAbrirDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHECKLIST_FONTE_STORE_NAME, 'readwrite');
+      tx.objectStore(CHECKLIST_FONTE_STORE_NAME).delete(CHECKLIST_FONTE_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function checklistFonteMostrarStatus(mensagem) {
+    const el = document.getElementById('checklist-fonte-status');
+    el.textContent = mensagem;
+    el.style.display = mensagem ? '' : 'none';
+  }
+
+  function checklistFonteMostrarErro(mensagem) {
+    const el = document.getElementById('checklist-fonte-erro');
+    el.textContent = mensagem;
+    el.style.display = mensagem ? '' : 'none';
+  }
+
+  function checklistFonteAtualizarBotoes({ mostrarVincular = false, mostrarRetomar = false, mostrarAcoes = false } = {}) {
+    document.getElementById('checklist-fonte-vincular-btn').style.display = mostrarVincular ? '' : 'none';
+    document.getElementById('checklist-fonte-retomar-btn').style.display = mostrarRetomar ? '' : 'none';
+    document.getElementById('checklist-fonte-atualizar-btn').style.display = mostrarAcoes ? '' : 'none';
+    document.getElementById('checklist-fonte-desvincular-btn').style.display = mostrarAcoes ? '' : 'none';
+  }
+
+  async function checklistFonteLerArquivo(handle) {
+    const file = await handle.getFile();
+    const texto = await file.text();
+    if (!texto.trim()) return null;
+    return JSON.parse(texto);
+  }
+
+  function checklistFonteAplicarDados(dadosChecklist) {
+    if (!dadosChecklist || !dadosChecklist.beds) return;
+    document.querySelectorAll('.bed-card[data-bed]').forEach(card => {
+      const bed = card.dataset.bed;
+      const origem = dadosChecklist.beds[bed];
+      if (!origem) return;
+      Object.entries(CHECKLIST_PARA_ISBAR).forEach(([campoChecklist, campoIsbar]) => {
+        if (!(campoChecklist in origem)) return;
+        const el = card.querySelector(`[data-field="${campoIsbar}"]`);
+        if (!el) return;
+        const valor = origem[campoChecklist];
+        if (el.type === 'checkbox') el.checked = !!valor;
+        else el.value = valor;
+      });
+    });
+    sincronizarDetalhes();
+    atualizarVisibilidadeLeitosVazios();
+    salvarEstadoTudo();
+  }
+
+  async function checklistFonteAtualizarAgora() {
+    if (!checklistFonteHandleAtual) return;
+    try {
+      const dados = await checklistFonteLerArquivo(checklistFonteHandleAtual);
+      if (dados) checklistFonteAplicarDados(dados);
+      checklistFonteMostrarErro('');
+    } catch (e) {
+      checklistFonteMostrarErro('Não foi possível ler o arquivo do Checklist — os dados sincronizados continuam os últimos lidos com sucesso.');
+    }
+  }
+
+  document.getElementById('checklist-fonte-vincular-btn').addEventListener('click', async () => {
+    let handles;
+    try {
+      handles = await window.showOpenFilePicker({
+        types: [{ description: 'Dados do Checklist', accept: { 'application/json': ['.json'] } }]
+      });
+    } catch (e) {
+      return; // usuário cancelou o seletor nativo
+    }
+    const handle = handles[0];
+    checklistFonteHandleAtual = handle;
+    checklistFonteVinculado = true;
+    checklistFonteMostrarErro('');
+    checklistFonteMostrarStatus(`Dados do Checklist vinculados (${handle.name})`);
+    checklistFonteAtualizarBotoes({ mostrarAcoes: true });
+    await checklistFonteAtualizarAgora();
+    try {
+      await checklistFonteSalvarHandle(handle);
+    } catch (e) {
+      console.warn('Não foi possível salvar a referência do arquivo do Checklist para retomada automática:', e);
+    }
+  });
+
+  document.getElementById('checklist-fonte-atualizar-btn').addEventListener('click', () => {
+    checklistFonteAtualizarAgora();
+  });
+
+  document.getElementById('checklist-fonte-desvincular-btn').addEventListener('click', () => {
+    checklistFonteHandleAtual = null;
+    checklistFonteVinculado = false;
+    checklistFonteMostrarStatus('');
+    checklistFonteMostrarErro('');
+    checklistFonteRemoverHandle().catch(() => {});
+    checklistFonteAtualizarBotoes({ mostrarVincular: true });
+  });
+
+  async function checklistFonteRetomarComPermissao() {
+    if (checklistFonteRetomadaEmAndamento) return;
+    const handle = checklistFonteHandleAtual;
+    if (!handle || checklistFonteVinculado) return;
+    checklistFonteRetomadaEmAndamento = true;
+    try {
+      let permissao;
+      try {
+        permissao = await handle.requestPermission({ mode: 'read' });
+      } catch (e) {
+        permissao = 'denied';
+      }
+      if (permissao !== 'granted') {
+        checklistFonteAtualizarBotoes({ mostrarRetomar: true });
+        return;
+      }
+      checklistFonteVinculado = true;
+      checklistFonteMostrarStatus(`Dados do Checklist vinculados (${handle.name})`);
+      checklistFonteAtualizarBotoes({ mostrarAcoes: true });
+      await checklistFonteAtualizarAgora();
+    } finally {
+      checklistFonteRetomadaEmAndamento = false;
+    }
+  }
+
+  function checklistFonteAgendarRetomadaViaGesto() {
+    const tentar = () => {
+      document.removeEventListener('pointerdown', tentar, true);
+      document.removeEventListener('keydown', tentar, true);
+      checklistFonteRetomarComPermissao();
+    };
+    document.addEventListener('pointerdown', tentar, true);
+    document.addEventListener('keydown', tentar, true);
+  }
+
+  document.getElementById('checklist-fonte-retomar-btn').addEventListener('click', () => {
+    checklistFonteRetomarComPermissao();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && checklistFonteVinculado) {
+      checklistFonteAtualizarAgora();
+    }
+  });
+
+  async function checklistFonteTentarRetomarAutomatico() {
+    if (!CHECKLIST_FONTE_SUPORTADO) return;
+    let handle;
+    try {
+      handle = await checklistFonteCarregarHandle();
+    } catch (e) {
+      checklistFonteAtualizarBotoes({ mostrarVincular: true });
+      return;
+    }
+    if (!handle) {
+      checklistFonteAtualizarBotoes({ mostrarVincular: true });
+      return;
+    }
+
+    let permissao;
+    try {
+      permissao = await handle.queryPermission({ mode: 'read' });
+    } catch (e) {
+      await checklistFonteRemoverHandle().catch(() => {});
+      checklistFonteAtualizarBotoes({ mostrarVincular: true });
+      return;
+    }
+
+    if (permissao === 'granted') {
+      checklistFonteHandleAtual = handle;
+      checklistFonteVinculado = true;
+      checklistFonteMostrarStatus(`Dados do Checklist vinculados (${handle.name})`);
+      checklistFonteAtualizarBotoes({ mostrarAcoes: true });
+      await checklistFonteAtualizarAgora();
+      return;
+    }
+
+    checklistFonteHandleAtual = handle;
+    checklistFonteAtualizarBotoes({ mostrarRetomar: true });
+    checklistFonteAgendarRetomadaViaGesto();
+  }
+
+  (async () => {
     restaurarPreferenciaOcultarVazios();
     restaurarEstadoLocal();
+    await checklistFonteTentarRetomarAutomatico();
     if (preencherDataPadrao()) salvarEstadoTudo();
     atualizarVisibilidadeLeitosVazios();
   })();
