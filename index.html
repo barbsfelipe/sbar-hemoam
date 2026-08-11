@@ -999,12 +999,12 @@
     checklistFonteAgendarRetomadaViaGesto();
   }
 
-  (async () => {
+  (() => {
     restaurarPreferenciaOcultarVazios();
     restaurarEstadoLocal();
-    await checklistFonteTentarRetomarAutomatico();
     if (preencherDataPadrao()) salvarEstadoTudo();
     atualizarVisibilidadeLeitosVazios();
+    checklistFonteTentarRetomarAutomatico().catch(() => {});
   })();
 </script>
 </body>
