@@ -77,6 +77,16 @@
     gap: 8px;
   }
 
+  #checklist-fonte-status {
+    font-size: 12px;
+    opacity: 0.9;
+  }
+  #checklist-fonte-erro {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffd166;
+  }
+
   .sheet-wrap {
     display: flex;
     flex-direction: column;
@@ -342,6 +352,12 @@
     <button type="button" id="save-btn">Salvar dados (.json)</button>
     <button type="button" id="load-btn">Carregar dados (.json)</button>
     <input type="file" id="load-input" accept="application/json,.json" style="display:none">
+    <button type="button" id="checklist-fonte-vincular-btn" style="display:none">Vincular arquivo do Checklist</button>
+    <button type="button" id="checklist-fonte-retomar-btn" style="display:none">Clique para atualizar dados do Checklist</button>
+    <button type="button" id="checklist-fonte-atualizar-btn" style="display:none">Atualizar dados do Checklist</button>
+    <button type="button" id="checklist-fonte-desvincular-btn" style="display:none">Desvincular Checklist</button>
+    <span id="checklist-fonte-status" style="display:none"></span>
+    <span id="checklist-fonte-erro" style="display:none"></span>
     <button type="button" id="toggle-vazios-btn">Ocultar leitos vazios</button>
     <button type="button" id="print-btn">Imprimir / Salvar PDF</button>
   </div>
